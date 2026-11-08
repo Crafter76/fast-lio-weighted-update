@@ -1,5 +1,5 @@
 diff --git a/include/IKFoM_toolkit/esekfom/esekfom.hpp b/include/IKFoM_toolkit/esekfom/esekfom.hpp
-index 7547584..c17ce5d 100755
+index 7547584..e9289fb 100755
 --- a/include/IKFoM_toolkit/esekfom/esekfom.hpp
 +++ b/include/IKFoM_toolkit/esekfom/esekfom.hpp
 @@ -38,6 +38,8 @@
@@ -95,7 +95,7 @@ index 7547584..c17ce5d 100755
  				K_h = K_ * dyn_share.h;
  				K_x = K_ * h_x_cur;
  			//#else
-@@ -1744,6 +1793,22 @@ public:
+@@ -1744,6 +1793,24 @@ public:
  			}
  			else
  			{
@@ -103,6 +103,8 @@ index 7547584..c17ce5d 100755
 +				{
 +					//weighted information-form update, dense on purpose: the
 +					//weighted normal equations H^T W H have no sparse shortcut.
++					//(the USE_sparse branch below does not compile upstream, so
++					//nothing is lost here; FAST-LIO never defines the macro)
 +					Eigen::Matrix<scalar_type, Eigen::Dynamic, 12> Hd = h_x_;
 +					cov P_temp = (P_/R).inverse();
 +					Eigen::Matrix<scalar_type, 12, 12> HTH = Hd.transpose() * (w_eff.asDiagonal() * Hd);
@@ -118,7 +120,7 @@ index 7547584..c17ce5d 100755
  			#ifdef USE_sparse
  				//Eigen::Matrix<scalar_type, n, n> b = Eigen::Matrix<scalar_type, n, n>::Identity();
  				//Eigen::SparseQR<Eigen::SparseMatrix<scalar_type>, Eigen::COLAMDOrdering<int>> solver; 
-@@ -1809,6 +1874,7 @@ public:
+@@ -1809,6 +1876,7 @@ public:
  				K_x. template block<n, 12>(0, 0) = P_inv. template block<n, 12>(0, 0) * HTH;
  				//K_= (h_x_.transpose() * h_x_ + (P_/R).inverse()).inverse()*h_x_.transpose();
  			#endif 
@@ -126,7 +128,7 @@ index 7547584..c17ce5d 100755
  			}
  
  			//K_x = K_ * h_x_;
-@@ -1980,6 +2046,59 @@ private:
+@@ -1980,6 +2048,59 @@ private:
  
  	int maximum_iter = 0;
  	scalar_type limit[n];

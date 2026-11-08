@@ -59,6 +59,24 @@ state DOF: 23, jacobian cols: 12
 11 checks, 0 failures
 ```
 
+## 2b. `USE_sparse` is not a working configuration upstream
+
+`esekfom.hpp` contains a commented-out `//#define USE_sparse`. Compiling the
+pristine upstream header with the macro enabled fails before any patch code is
+reached:
+
+```
+$ c++ -std=c++14 -fsyntax-only -DUSE_sparse -I <pristine include> test_weighted_update.cpp
+esekfom.hpp:1769:5: error: use of undeclared identifier 'K_'
+esekfom.hpp:1771:40: error: use of undeclared identifier 'P_inv'
+esekfom.hpp:1771:77: error: use of undeclared identifier 'HTH'
+```
+
+The sparse branch of `update_iterated_dyn_share_modified` is dead code: it
+references variables declared in the dense branch. The weighted path therefore
+does not "lose" sparse support — it is dense because the dense configuration is
+the only one that compiles.
+
 ## 3. Build: ROS 2 Jazzy on Raspberry Pi 5
 
 Host: Ubuntu 24.04.5, aarch64, 4 cores, 8 GB; ROS 2 Jazzy; PCL 1.14;

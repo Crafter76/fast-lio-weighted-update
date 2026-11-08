@@ -123,3 +123,8 @@ For the chapter 4 experiments (`SIG · s`), `s = 10` is `w = 0.01`.
   so an upstream-style callback keeps working unchanged.
 * The default (empty weights, no kernel) path is bit-identical to upstream: the
   original expression is executed verbatim.
+* The weighted path is dense. `H̄ᵀ W H̄` has no sparse shortcut, and
+  `USE_sparse` is not a working configuration of this function in upstream
+  `esekfom.hpp`: its sparse branch references undeclared `K_`, `P_inv` and
+  `HTH`, so a `-DUSE_sparse` build fails before reaching the weighted code.
+  FAST-LIO never defines the macro.

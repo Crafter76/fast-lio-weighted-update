@@ -9,3 +9,6 @@ build/
 
 # Internal review notes (not part of the published repository)
 REVIEW.md
+
+# macOS
+.DS_Store

@@ -185,8 +185,18 @@ because the weight divides the covariance, not the standard deviation:
 * Robust kernels reweight the residuals of the current linearization; the Huber
   kernel keeps the problem convex, Cauchy is redescending and can have local
   minima, as usual in IRLS.
-* The weighted path in the `dof > n` branch is dense by design; the `USE_sparse`
-  configuration of `esekfom.hpp` is not exercised by FAST-LIO's default build.
+* The weighted path is dense by design: `Hᵀ W H` has no sparse shortcut, so
+  with `USE_sparse` defined the update falls back to dense matrices. This is not
+  a regression: `USE_sparse` does not compile in upstream `esekfom.hpp` at all —
+  the sparse branch of `update_iterated_dyn_share_modified` references
+  undeclared `K_`, `P_inv` and `HTH` (checked with `-DUSE_sparse
+  -fsyntax-only`). FAST-LIO's default build never defines it.
+* The demo uses a file-scope `std::atomic<double>` as a lock-free hand-off
+  between the ROS callback thread and the mapping loop. It is the smallest safe
+  interface, not a general configuration API; an upstream merge may prefer a
+  parameter service or a queue.
+* The core patch does not log anything: no `printf`/`std::cerr` was added to the
+  header-only library, so it cannot pollute a consumer's logs.
 * The demo patches are ROS 1 / ROS 2 specific; the core patch is not.
 
 ## License
