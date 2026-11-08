@@ -6,3 +6,6 @@ FAST_LIO_ROS2/
 build/
 *.o
 *.a
+
+# Internal review notes (not part of the published repository)
+REVIEW.md
