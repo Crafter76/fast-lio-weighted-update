@@ -139,6 +139,8 @@ that the tests recompute independently with Eigen.
 
 ```bash
 cd tests && ./run_tests.sh
+# macOS with Homebrew Boost:
+CXXFLAGS="-I/opt/homebrew/include" ./run_tests.sh
 ```
 
 Covered:

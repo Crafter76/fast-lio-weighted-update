@@ -136,6 +136,8 @@ MAP-решению, которое тест пересчитывает неза�
 
 ```bash
 cd tests && ./run_tests.sh
+# macOS с Boost из Homebrew:
+CXXFLAGS="-I/opt/homebrew/include" ./run_tests.sh
 ```
 
 Проверяется:
