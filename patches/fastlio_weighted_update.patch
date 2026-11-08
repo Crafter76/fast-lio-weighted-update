@@ -1,0 +1,188 @@
+diff --git a/include/IKFoM_toolkit/esekfom/esekfom.hpp b/include/IKFoM_toolkit/esekfom/esekfom.hpp
+index 7547584..c17ce5d 100755
+--- a/include/IKFoM_toolkit/esekfom/esekfom.hpp
++++ b/include/IKFoM_toolkit/esekfom/esekfom.hpp
+@@ -38,6 +38,8 @@
+ 
+ #include <vector>
+ #include <cstdlib>
++#include <cmath>
++#include <algorithm>
+ 
+ #include <boost/bind.hpp>
+ #include <Eigen/Core>
+@@ -59,6 +61,15 @@ namespace esekfom {
+ 
+ using namespace Eigen;
+ 
++// Robust kernels used by update_iterated_dyn_share_modified to re-weight
++// measurements (iteratively reweighted least squares, IRLS).
++enum RobustKernelType
++{
++	ROBUST_KERNEL_NONE = 0,
++	ROBUST_KERNEL_HUBER = 1,
++	ROBUST_KERNEL_CAUCHY = 2
++};
++
+ //used for iterated error state EKF update
+ //for the aim to calculate  measurement (z), estimate measurement (h), partial differention matrices (h_x, h_v) and the noise covariance (R) at the same time, by only one function.
+ //applied for measurement as a manifold.
+@@ -86,6 +97,10 @@ struct dyn_share_datastruct
+ 	Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic> h_v;
+ 	Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic> h_x;
+ 	Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic> R;
++	// Optional per-measurement weights (0..1, inverse-variance scale).
++	// Empty or mismatching size means uniform weighting, i.e. the original
++	// unweighted update. Filled by the measurement callback.
++	Eigen::Matrix<T, Eigen::Dynamic, 1> weights;
+ };
+ 
+ //used for iterated error state EKF update
+@@ -253,6 +268,22 @@ public:
+ 		x_.build_vect_state();
+ 	}
+ 
++	//select the robust kernel used by update_iterated_dyn_share_modified.
++	//kernel: ROBUST_KERNEL_NONE (default), ROBUST_KERNEL_HUBER, ROBUST_KERNEL_CAUCHY.
++	//tuning: kernel threshold in units of the measurement sigma (1.345 ~ 95% for Huber).
++	void set_robust_kernel(int kernel, double tuning = 1.345)
++	{
++		if(kernel != ROBUST_KERNEL_HUBER && kernel != ROBUST_KERNEL_CAUCHY)
++		{
++			kernel = ROBUST_KERNEL_NONE;
++		}
++		if(!(tuning > 0))
++		{
++			tuning = 1.345;
++		}
++		robust_kernel_ = kernel;
++		robust_tuning_ = scalar_type(tuning);
++	}
+ 
+ 	//receive system-specific models and their differentions
+ 	//for measurement as a dynamic manifold whose dimension  or type is changing.
+@@ -1648,6 +1679,10 @@ public:
+ 			#endif
+ 			double solve_start = omp_get_wtime();
+ 			dof_Measurement = h_x_.rows();
++			//per-measurement weights: prior weights from the callback plus the
++			//optional robust kernel; empty weights keep the original behaviour.
++			Eigen::Matrix<scalar_type, Eigen::Dynamic, 1> w_eff;
++			const bool weighted = effective_weights(w_eff, dyn_share, R, dof_Measurement);
+ 			vectorized_state dx;
+ 			x_.boxminus(dx, x_propagated);
+ 			dx_new = dx;
+@@ -1735,7 +1770,21 @@ public:
+ 				h_x_cur.col(11) = h_x_.col(11);
+ 				*/
+ 				
+-				Matrix<scalar_type, Eigen::Dynamic, Eigen::Dynamic> K_ = P_ * h_x_cur.transpose() * (h_x_cur * P_ * h_x_cur.transpose()/R + Eigen::Matrix<double, Dynamic, Dynamic>::Identity(dof_Measurement, dof_Measurement)).inverse()/R;
++				Matrix<scalar_type, Eigen::Dynamic, Eigen::Dynamic> K_;
++				if(!weighted)
++				{
++					K_ = P_ * h_x_cur.transpose() * (h_x_cur * P_ * h_x_cur.transpose()/R + Eigen::Matrix<double, Dynamic, Dynamic>::Identity(dof_Measurement, dof_Measurement)).inverse()/R;
++				}
++				else
++				{
++					//weighted gain K = P H^T (H P H^T + R W^-1)^-1, evaluated in
++					//square-root form so that zero weights stay well defined.
++					const Eigen::Matrix<scalar_type, Eigen::Dynamic, 1> sqrt_w = w_eff.cwiseSqrt();
++					const Eigen::Matrix<scalar_type, Eigen::Dynamic, Eigen::Dynamic> Hw = sqrt_w.asDiagonal() * h_x_cur;
++					Eigen::Matrix<scalar_type, Eigen::Dynamic, Eigen::Dynamic> S = Hw * P_ * Hw.transpose();
++					S.diagonal().array() += static_cast<scalar_type>(R);
++					K_ = P_ * Hw.transpose() * S.inverse() * sqrt_w.asDiagonal();
++				}
+ 				K_h = K_ * dyn_share.h;
+ 				K_x = K_ * h_x_cur;
+ 			//#else
+@@ -1744,6 +1793,22 @@ public:
+ 			}
+ 			else
+ 			{
++				if(weighted)
++				{
++					//weighted information-form update, dense on purpose: the
++					//weighted normal equations H^T W H have no sparse shortcut.
++					Eigen::Matrix<scalar_type, Eigen::Dynamic, 12> Hd = h_x_;
++					cov P_temp = (P_/R).inverse();
++					Eigen::Matrix<scalar_type, 12, 12> HTH = Hd.transpose() * (w_eff.asDiagonal() * Hd);
++					P_temp. template block<12, 12>(0, 0) += HTH;
++					cov P_inv = P_temp.inverse();
++					Eigen::Matrix<scalar_type, Eigen::Dynamic, 1> Wh = w_eff.asDiagonal() * dyn_share.h;
++					K_h = P_inv. template block<n, 12>(0, 0) * Hd.transpose() * Wh;
++					K_x.setZero();
++					K_x. template block<n, 12>(0, 0) = P_inv. template block<n, 12>(0, 0) * HTH;
++				}
++				else
++				{
+ 			#ifdef USE_sparse
+ 				//Eigen::Matrix<scalar_type, n, n> b = Eigen::Matrix<scalar_type, n, n>::Identity();
+ 				//Eigen::SparseQR<Eigen::SparseMatrix<scalar_type>, Eigen::COLAMDOrdering<int>> solver; 
+@@ -1809,6 +1874,7 @@ public:
+ 				K_x. template block<n, 12>(0, 0) = P_inv. template block<n, 12>(0, 0) * HTH;
+ 				//K_= (h_x_.transpose() * h_x_ + (P_/R).inverse()).inverse()*h_x_.transpose();
+ 			#endif 
++				}
+ 			}
+ 
+ 			//K_x = K_ * h_x_;
+@@ -1980,6 +2046,59 @@ private:
+ 
+ 	int maximum_iter = 0;
+ 	scalar_type limit[n];
++
++	int robust_kernel_ = ROBUST_KERNEL_NONE;
++	scalar_type robust_tuning_ = scalar_type(1.345);
++
++	//combine the prior weights supplied by the measurement callback with the
++	//optional robust kernel; returns false when the unweighted path applies.
++	bool effective_weights(Eigen::Matrix<scalar_type, Eigen::Dynamic, 1> &w,
++		const dyn_share_datastruct<scalar_type> &dyn_share, double R, int dof_Measurement)
++	{
++		const bool has_prior = (dof_Measurement > 0)
++			&& (dyn_share.weights.size() == dof_Measurement)
++			&& (dyn_share.h.size() == dof_Measurement);
++		if(!has_prior && robust_kernel_ == ROBUST_KERNEL_NONE)
++		{
++			return false;
++		}
++
++		w.resize(dof_Measurement);
++		const double sigma0 = std::sqrt(std::max(static_cast<double>(R), 1e-12));
++		for(int i = 0; i < dof_Measurement; i++)
++		{
++			scalar_type wi = has_prior ? dyn_share.weights(i) : scalar_type(1);
++			const double wd = static_cast<double>(wi);
++			if(!std::isfinite(wd) || wd <= 0)
++			{
++				w(i) = scalar_type(0);
++				continue;
++			}
++			if(wd > 1)
++			{
++				wi = scalar_type(1);
++			}
++			if(robust_kernel_ != ROBUST_KERNEL_NONE)
++			{
++				const double sigma = sigma0 / std::sqrt(std::min(wd, 1.0));
++				const double z = std::fabs(static_cast<double>(dyn_share.h(i))) / sigma;
++				if(robust_kernel_ == ROBUST_KERNEL_HUBER)
++				{
++					if(z > robust_tuning_)
++					{
++						wi *= scalar_type(robust_tuning_ / z);
++					}
++				}
++				else
++				{
++					const double c = z / robust_tuning_;
++					wi *= scalar_type(1.0 / (1.0 + c * c));
++				}
++			}
++			w(i) = wi;
++		}
++		return true;
++	}
+ 	
+ 	template <typename T>
+     T check_safe_update( T _temp_vec )

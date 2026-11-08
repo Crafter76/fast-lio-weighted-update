@@ -1,0 +1,8 @@
+# Upstream checkouts used locally to regenerate and verify the patches
+FAST_LIO/
+FAST_LIO_ROS2/
+
+# Test build output
+build/
+*.o
+*.a
