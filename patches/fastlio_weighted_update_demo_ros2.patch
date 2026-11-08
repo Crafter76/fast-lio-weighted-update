@@ -1,0 +1,107 @@
+diff --git a/src/laserMapping.cpp b/src/laserMapping.cpp
+index e5d9950..efafd80 100644
+--- a/src/laserMapping.cpp
++++ b/src/laserMapping.cpp
+@@ -38,6 +38,8 @@
+ #include <thread>
+ #include <fstream>
+ #include <csignal>
++#include <atomic>
++#include <cmath>
+ #include <chrono>
+ #include <unistd.h>
+ #include <Python.h>
+@@ -60,6 +62,7 @@
+ #include <geometry_msgs/msg/transform_stamped.hpp>
+ #include <geometry_msgs/msg/vector3.hpp>
+ #include <livox_ros_driver2/msg/custom_msg.hpp>
++#include <std_msgs/msg/float32.hpp>
+ #include "preprocess.h"
+ #include <ikd-Tree/ikd_Tree.h>
+ 
+@@ -87,6 +90,11 @@ condition_variable sig_buffer;
+ string root_dir = ROOT_DIR;
+ string map_file_path, lid_topic, imu_topic;
+ 
++/* Weight of the lidar channel in [0, 1]. 1.0 keeps vanilla FAST-LIO; lower
++ * values inflate the point-to-plane covariance by 1/weight. */
++std::atomic<double> lidar_weight(1.0);
++string lidar_weight_topic = "/lidar_weight";
++
+ double res_mean_last = 0.05, total_residual = 0.0;
+ double last_timestamp_lidar = 0, last_timestamp_imu = -1.0;
+ double gyr_cov = 0.1, acc_cov = 0.1, b_gyr_cov = 0.0001, b_acc_cov = 0.0001;
+@@ -752,6 +760,12 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
+         return;
+     }
+ 
++    /* Per-point weights for the iterated update: a single scalar channel
++     * weight applied uniformly. Replace the constant below to weight points
++     * individually (e.g. by range, sector or per-beam reliability). */
++    ekfom_data.weights = Eigen::Matrix<double, Eigen::Dynamic, 1>::Constant(
++        effct_feat_num, lidar_weight.load());
++
+     res_mean_last = total_residual / effct_feat_num;
+     match_time  += omp_get_wtime() - match_start;
+     double solve_start_  = omp_get_wtime();
+@@ -793,6 +807,16 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
+     solve_time += omp_get_wtime() - solve_start_;
+ }
+ 
++/* Channel weight callback: NaN is ignored, the value is clamped to [0, 1]. */
++void lidar_weight_cbk(const std_msgs::msg::Float32::SharedPtr msg)
++{
++    double w = msg->data;
++    if (!std::isfinite(w)) return;
++    if (w < 0.0) w = 0.0;
++    if (w > 1.0) w = 1.0;
++    lidar_weight.store(w);
++}
++
+ class LaserMappingNode : public rclcpp::Node
+ {
+ public:
+@@ -833,6 +857,8 @@ public:
+         this->declare_parameter<int>("pcd_save.interval", -1);
+         this->declare_parameter<vector<double>>("mapping.extrinsic_T", vector<double>());
+         this->declare_parameter<vector<double>>("mapping.extrinsic_R", vector<double>());
++        this->declare_parameter<int>("mapping.robust_kernel", 0);
++        this->declare_parameter<double>("mapping.robust_tuning", 1.345);
+ 
+         this->get_parameter_or<bool>("publish.path_en", path_en, true);
+         this->get_parameter_or<bool>("publish.effect_map_en", effect_pub_en, false);
+@@ -869,6 +895,10 @@ public:
+         this->get_parameter_or<int>("pcd_save.interval", pcd_save_interval, -1);
+         this->get_parameter_or<vector<double>>("mapping.extrinsic_T", extrinT, vector<double>());
+         this->get_parameter_or<vector<double>>("mapping.extrinsic_R", extrinR, vector<double>());
++        int robust_kernel = 0;
++        double robust_tuning = 1.345;
++        this->get_parameter_or<int>("mapping.robust_kernel", robust_kernel, 0);
++        this->get_parameter_or<double>("mapping.robust_tuning", robust_tuning, 1.345);
+ 
+         RCLCPP_INFO(this->get_logger(), "p_pre->lidar_type %d", p_pre->lidar_type);
+ 
+@@ -902,6 +932,7 @@ public:
+ 
+         fill(epsi, epsi+23, 0.001);
+         kf.init_dyn_share(get_f, df_dx, df_dw, h_share_model, NUM_MAX_ITERATIONS, epsi);
++        kf.set_robust_kernel(robust_kernel, robust_tuning);
+ 
+         /*** debug record ***/
+         // FILE *fp;
+@@ -927,6 +958,7 @@ public:
+             sub_pcl_pc_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(lid_topic, rclcpp::SensorDataQoS(), standard_pcl_cbk);
+         }
+         sub_imu_ = this->create_subscription<sensor_msgs::msg::Imu>(imu_topic, 10, imu_cbk);
++        sub_lidar_weight_ = this->create_subscription<std_msgs::msg::Float32>(lidar_weight_topic, 10, lidar_weight_cbk);
+         pubLaserCloudFull_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered", 20);
+         pubLaserCloudFull_body_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered_body", 20);
+         pubLaserCloudEffect_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_effected", 20);
+@@ -1136,6 +1168,7 @@ private:
+     rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pubOdomAftMapped_;
+     rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pubPath_;
+     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr sub_imu_;
++    rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr sub_lidar_weight_;
+     rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr sub_pcl_pc_;
+     rclcpp::Subscription<livox_ros_driver2::msg::CustomMsg>::SharedPtr sub_pcl_livox_;
+ 

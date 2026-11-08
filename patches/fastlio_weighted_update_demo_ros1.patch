@@ -1,0 +1,90 @@
+diff --git a/src/laserMapping.cpp b/src/laserMapping.cpp
+index fc41408..340a31d 100644
+--- a/src/laserMapping.cpp
++++ b/src/laserMapping.cpp
+@@ -33,6 +33,8 @@
+ // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ // POSSIBILITY OF SUCH DAMAGE.
+ #include <omp.h>
++#include <atomic>
++#include <cmath>
+ #include <mutex>
+ #include <math.h>
+ #include <thread>
+@@ -57,6 +59,7 @@
+ #include <tf/transform_broadcaster.h>
+ #include <geometry_msgs/Vector3.h>
+ #include <livox_ros_driver/CustomMsg.h>
++#include <std_msgs/Float32.h>
+ #include "preprocess.h"
+ #include <ikd-Tree/ikd_Tree.h>
+ 
+@@ -84,6 +87,11 @@ condition_variable sig_buffer;
+ string root_dir = ROOT_DIR;
+ string map_file_path, lid_topic, imu_topic;
+ 
++/* Weight of the lidar channel in [0, 1]. 1.0 keeps vanilla FAST-LIO; lower
++ * values inflate the point-to-plane covariance by 1/weight. */
++std::atomic<double> lidar_weight(1.0);
++string lidar_weight_topic = "/lidar_weight";
++
+ double res_mean_last = 0.05, total_residual = 0.0;
+ double last_timestamp_lidar = 0, last_timestamp_imu = -1.0;
+ double gyr_cov = 0.1, acc_cov = 0.1, b_gyr_cov = 0.0001, b_acc_cov = 0.0001;
+@@ -712,6 +720,12 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
+         return;
+     }
+ 
++    /* Per-point weights for the iterated update: a single scalar channel
++     * weight applied uniformly. Replace the constant below to weight points
++     * individually (e.g. by range, sector or per-beam reliability). */
++    ekfom_data.weights = Eigen::Matrix<double, Eigen::Dynamic, 1>::Constant(
++        effct_feat_num, lidar_weight.load());
++
+     res_mean_last = total_residual / effct_feat_num;
+     match_time  += omp_get_wtime() - match_start;
+     double solve_start_  = omp_get_wtime();
+@@ -753,6 +767,16 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
+     solve_time += omp_get_wtime() - solve_start_;
+ }
+ 
++/* Channel weight callback: NaN is ignored, the value is clamped to [0, 1]. */
++void lidar_weight_cbk(const std_msgs::Float32::ConstPtr &msg)
++{
++    double w = msg->data;
++    if (!std::isfinite(w)) return;
++    if (w < 0.0) w = 0.0;
++    if (w > 1.0) w = 1.0;
++    lidar_weight.store(w);
++}
++
+ int main(int argc, char** argv)
+ {
+     ros::init(argc, argv, "laserMapping");
+@@ -791,6 +815,10 @@ int main(int argc, char** argv)
+     nh.param<int>("pcd_save/interval", pcd_save_interval, -1);
+     nh.param<vector<double>>("mapping/extrinsic_T", extrinT, vector<double>());
+     nh.param<vector<double>>("mapping/extrinsic_R", extrinR, vector<double>());
++    int robust_kernel = 0;
++    double robust_tuning = 1.345;
++    nh.param<int>("mapping/robust_kernel", robust_kernel, 0);
++    nh.param<double>("mapping/robust_tuning", robust_tuning, 1.345);
+ 
+     p_pre->lidar_type = lidar_type;
+     cout<<"p_pre->lidar_type "<<p_pre->lidar_type<<endl;
+@@ -826,6 +854,7 @@ int main(int argc, char** argv)
+     double epsi[23] = {0.001};
+     fill(epsi, epsi+23, 0.001);
+     kf.init_dyn_share(get_f, df_dx, df_dw, h_share_model, NUM_MAX_ITERATIONS, epsi);
++    kf.set_robust_kernel(robust_kernel, robust_tuning);
+ 
+     /*** debug record ***/
+     FILE *fp;
+@@ -846,6 +875,7 @@ int main(int argc, char** argv)
+         nh.subscribe(lid_topic, 200000, livox_pcl_cbk) : \
+         nh.subscribe(lid_topic, 200000, standard_pcl_cbk);
+     ros::Subscriber sub_imu = nh.subscribe(imu_topic, 200000, imu_cbk);
++    ros::Subscriber sub_lidar_weight = nh.subscribe(lidar_weight_topic, 10, lidar_weight_cbk);
+     ros::Publisher pubLaserCloudFull = nh.advertise<sensor_msgs::PointCloud2>
+             ("/cloud_registered", 100000);
+     ros::Publisher pubLaserCloudFull_body = nh.advertise<sensor_msgs::PointCloud2>
