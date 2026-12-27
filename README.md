@@ -1,5 +1,9 @@
 # FAST-LIO weighted update
 
+Repository: <https://github.com/Crafter76/fast-lio-weighted-update> ·
+License: GPL-2.0 · Status: verified against upstream `main` `7cc4175d` and
+`ROS2` `cc3c9e8b` (last re-checked 2026-12-27).
+
 Per-measurement weights and robust kernels for the iterated error-state Kalman
 update of [FAST-LIO](https://github.com/hku-mars/FAST_LIO), applied **inside**
 `update_iterated_dyn_share_modified` rather than by scaling the measurement
@@ -36,6 +40,7 @@ docs/
 tests/
   test_weighted_update.cpp                   numeric tests vs closed-form MAP
   run_tests.sh
+CITATION.cff                                 citation metadata
 ```
 
 ## Upstream base
@@ -210,10 +215,16 @@ If this patch is useful in academic work, please cite the upstream FAST-LIO
 papers:
 
 ```bibtex
-@inproceedings{xu2022fast,
-  title     = {FAST-LIO2: Fast Direct LiDAR-Inertial Odometry},
-  author    = {Xu, Wei and Cai, Yixi and He, Dongjiao and Lin, Jiarong and Zhang, Fu},
-  journal   = {IEEE Transactions on Robotics},
-  year      = {2022}
+@article{xu2022fast,
+  title   = {FAST-LIO2: Fast Direct LiDAR-Inertial Odometry},
+  author  = {Xu, Wei and Cai, Yixi and He, Dongjiao and Lin, Jiarong and Zhang, Fu},
+  journal = {IEEE Transactions on Robotics},
+  volume  = {38},
+  number  = {4},
+  pages   = {2053--2073},
+  year    = {2022},
+  doi     = {10.1109/TRO.2022.3141876}
 }
 ```
+
+See also `CITATION.cff`.

@@ -1,5 +1,9 @@
 # Взвешенное обновление в FAST-LIO
 
+Репозиторий: <https://github.com/Crafter76/fast-lio-weighted-update> ·
+лицензия GPL-2.0 · статус: проверено против upstream `main` `7cc4175d` и
+`ROS2` `cc3c9e8b` (последняя перепроверка 2026-12-27).
+
 Попоинтовые веса измерений и робастные ядра для итеративного обновления
 фильтра FAST-LIO — внутри `update_iterated_dyn_share_modified`, а не делением
 ковариации на стороне вызова.
@@ -34,6 +38,7 @@ docs/
 tests/
   test_weighted_update.cpp                   численные тесты против MAP
   run_tests.sh
+CITATION.cff                                 метаданные цитирования
 ```
 
 ## Основа

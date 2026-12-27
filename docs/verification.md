@@ -1,6 +1,10 @@
 # Verification log
 
-Everything below was executed on 2026-11-08. Commands are given so that each
+Everything below was executed on 2026-11-08 and re-checked on 2026-12-27.
+On the re-check upstream was unchanged (`main` `7cc4175d`, `ROS2` `cc3c9e8b`),
+all patches still applied cleanly, the numeric tests passed again on macOS
+arm64 (11 checks, 0 failures) and on the Raspberry Pi 5 aarch64, and the
+`colcon` build on the Pi succeeded again (2 min 16 s, 4 workers). Commands are given so that each
 result can be reproduced.
 
 ## 1. Patch application (pristine checkouts)

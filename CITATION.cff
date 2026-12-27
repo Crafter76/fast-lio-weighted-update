@@ -1,0 +1,39 @@
+cff-version: 1.2.0
+message: "If you use this software in academic work, please cite the upstream FAST-LIO2 article listed below."
+title: "fast-lio-weighted-update"
+abstract: >-
+  Patches for FAST-LIO (ROS 1 main and ROS 2 branches) that add
+  per-measurement weights and optional Huber/Cauchy robust kernels to the
+  iterated error-state Kalman update update_iterated_dyn_share_modified,
+  together with ROS 1 / ROS 2 demo integration, numeric tests and
+  documentation.
+type: software
+version: 0.1.0
+date-released: 2026-11-08
+license: GPL-2.0-only
+repository-code: "https://github.com/Crafter76/fast-lio-weighted-update"
+authors:
+  - family-names: Kirnos
+    given-names: Vasiliy
+    email: crafter76@gmail.com
+preferred-citation:
+  type: article
+  title: "FAST-LIO2: Fast Direct LiDAR-Inertial Odometry"
+  authors:
+    - family-names: Xu
+      given-names: Wei
+    - family-names: Cai
+      given-names: Yixi
+    - family-names: He
+      given-names: Dongjiao
+    - family-names: Lin
+      given-names: Jiarong
+    - family-names: Zhang
+      given-names: Fu
+  journal: "IEEE Transactions on Robotics"
+  volume: 38
+  issue: 4
+  start: 2053
+  end: 2073
+  year: 2022
+  doi: "10.1109/TRO.2022.3141876"
